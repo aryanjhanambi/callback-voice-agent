@@ -19,11 +19,11 @@ Customer-service calls start with the same work every time. Find the number, exp
 | Subscription dashboard | Browser-side extraction of explicitly listed names, review before saving, editable hotlines and per-provider defaults |
 | Call briefing | Goal-based tone suggestion, manual overrides, voice selection, and explicit selection of the context sent to the caller |
 | Live calling | Optional Vapi integration for OpenAI GPT-Live over an imported Twilio number |
-| Call results | Vapi summaries and transcripts when enabled, labeled scripted results, and highlights from imported transcripts |
+| Call results | Vapi summaries and transcripts when enabled, labeled scripted results, and private playback of imported recordings |
 | Telegram delivery | Optional automatic notification to a configured private chat, with transcript attachment and server-side Vapi completion webhook |
 | Storage | Browser-local data, with password-derived AES-GCM encryption for the personal vault. The password-free demo is for sample data. |
 
-**Demo provenance.** The voice intake, dashboard, and call briefing run in Callback. The Harbor Mobile simulation is scripted. An imported Manus Cue call is an external recording. The Vapi request and result retrieval are exercised against a mocked provider in the tests. A real Twilio call has yet to be verified.
+**Demo provenance.** The voice intake, dashboard, call briefing, and recording playback run in Callback. Harbor Mobile is a scripted simulation. The Singtel workload shown in the demo uses an imported external recording. The outbound Vapi request and result retrieval are tested with mocks. A real Vapi/Twilio call remains unverified. The Singtel transcript was delivered directly through the Telegram Bot API after the hosted automatic send failed. Original recordings and customer data are stored privately outside this repo.
 
 ## Run locally
 

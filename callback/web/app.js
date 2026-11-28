@@ -26,6 +26,7 @@ let page = 'overview';
 let noticeTimer;
 let writes = Promise.resolve();
 let activePolls = new Set();
+let hostedRecordings = [];
 let live = false;
 let telegram = false;
 let telegramTranscript = true;
@@ -170,6 +171,7 @@ function gate(personal = false) {
     vault = unlocked;
     page = vault.data.onboarded ? 'overview' : 'context';
     render();
+    loadRecordings(unlocked);
     for (const call of vault.data.calls) {
       if (call.token && call.status !== 'ended') poll(call.id, vault);
     }
@@ -209,7 +211,8 @@ function overview() {
   callActions.append(button('Import transcript', () => importTranscript()), button('Call history', () => navigate('calls')));
   head.append(element('h2', 'Recent call'), callActions);
   recent.append(head);
-  if (vault.data.calls.length) recent.append(callCard(vault.data.calls[0]));
+  const latest = allCalls()[0];
+  if (latest) recent.append(callCard(latest));
   else recent.append(card('No calls yet', 'Call summaries and transcripts will appear here.'));
   screen.append(recent);
 }
@@ -811,6 +814,21 @@ async function poll(id, owner) {
   }
 }
 
+function allCalls() {
+  return [...vault.data.calls, ...hostedRecordings].sort((left, right) => right.created.localeCompare(left.created));
+}
+
+async function loadRecordings(owner) {
+  try {
+    const records = await api('/api/recordings');
+    if (owner !== vault) return;
+    hostedRecordings = records;
+    if ((page === 'calls' || page === 'overview') && !document.querySelector('dialog[open]')) render();
+  } catch {
+    if (owner === vault) showNotice('Could not load hosted call recordings.');
+  }
+}
+
 function importTranscript() {
   const popup = dialog('Import a call transcript');
   const form = element('form');
@@ -883,6 +901,14 @@ function callCard(call) {
     ].filter(Boolean).join('\n')));
     node.append(details);
   }
+  if (call.audioUrl) {
+    const audio = element('audio', '', 'call-audio');
+    audio.controls = true;
+    audio.preload = 'none';
+    audio.src = call.audioUrl;
+    audio.setAttribute('aria-label', 'Listen to recording for ' + call.provider);
+    node.append(audio);
+  }
   if (call.transcript) {
     const transcript = element('details');
     transcript.append(element('summary', 'Transcript'), element('pre', call.transcript));
@@ -898,8 +924,9 @@ function calls() {
   head.append(title, button('Import transcript', () => importTranscript(), true));
   screen.append(head);
   const list = element('div', '', 'stack');
-  if (vault.data.calls.length) {
-    for (const call of vault.data.calls) list.append(callCard(call));
+  const records = allCalls();
+  if (records.length) {
+    for (const call of records) list.append(callCard(call));
   } else {
     list.append(card('No calls yet', 'Simulate a call or import a transcript to see it here.'));
   }
@@ -942,6 +969,7 @@ lock.addEventListener('click', () => {
   for (const popup of document.querySelectorAll('dialog[open]')) popup.close();
   notice.hidden = true;
   activePolls = new Set();
+  hostedRecordings = [];
   vault = undefined;
   render();
 });

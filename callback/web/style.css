@@ -130,3 +130,5 @@ dialog h2 { padding-right: 58px; }
 .subscription-grid .card .actions { margin-top: auto; padding-top: 13px; }
 .hotline { font-weight: 650; }
 .card h3 { margin-top: 12px; }
+
+.call-audio { display: block; width: min(100%, 520px); margin-top: 14px; }

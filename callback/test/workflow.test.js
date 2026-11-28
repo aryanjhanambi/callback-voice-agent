@@ -64,3 +64,25 @@ test('Worker sends the chosen voice and approved brief to a mocked Vapi endpoint
   const invalid = await worker.fetch(new Request(path, {headers: {...headers, 'oai-authenticated-user-id': 'another-user'}}), env);
   assert.equal(invalid.status, 404);
 });
+
+test('Worker rejects invalid setup and reports upstream call rejection clearly', async (t) => {
+  const env = {
+    VAPI_API_KEY: 'fixture-credential', VAPI_ASSISTANT_ID: 'assistant-fixture',
+    VAPI_PHONE_NUMBER_ID: 'phone-fixture', VAPI_ALLOWED_DESTINATIONS: '+6580000000',
+  };
+  const origin = 'https://test.example';
+  const headers = {'Origin': origin, 'oai-authenticated-user-id': 'fixture-user'};
+  const brief = {number: '+6580000000', provider: 'Singtel', goal: 'Ask about replacement', tone: 'Polite', selected: []};
+  const call = (body, requestHeaders = headers) => new Request(origin + '/api/calls', {
+    method: 'POST', headers: requestHeaders, body: JSON.stringify(body),
+  });
+  const upstream = t.mock.method(globalThis, 'fetch', async () => new Response('Provider detail', {status: 401}));
+  assert.equal((await worker.fetch(call(brief), {})).status, 503);
+  assert.equal((await worker.fetch(call(brief, {...headers, Origin: 'https://other.example'}), env)).status, 403);
+  assert.equal((await worker.fetch(call({...brief, number: '+6580000001'}), env)).status, 403);
+  assert.equal(upstream.mock.callCount(), 0);
+  const rejected = await worker.fetch(call(brief), env);
+  assert.equal(rejected.status, 502);
+  assert.match((await rejected.json()).error, /rejected the configured credentials/);
+  assert.equal(upstream.mock.callCount(), 1);
+});

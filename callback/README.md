@@ -33,7 +33,8 @@ You’re an AI assistant calling customer service on the user’s behalf. Your t
 
 - **Live · Vapi** displays the provider's summary and transcript when available.
 - **Simulation** uses a scripted Harbor Mobile outcome for a lower-price goal.
-- **Imported · Manus Cue** and **Imported · External** retain the source transcript and show automatically selected quotes as highlights. Import accepts transcript text. It does not transcribe an audio file.
+- **Imported · Manus Cue** and **Imported · External** retain the source transcript and show automatically selected quotes as highlights. The transcript form accepts text.
+- **Imported · External recording** plays an owner-uploaded MP3 and shows its supplied summary and transcript. Audio and transcripts for these entries live in private R2 storage outside the repository. Uploads depend on keeping the Site owner-private.
 
 ## Automatic Telegram delivery
 

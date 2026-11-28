@@ -1,5 +1,7 @@
 const phone = /^\+[1-9]\d{6,14}$/;
 const encoder = new TextEncoder();
+const recordingId = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const audioLimit = 18 * 1024 * 1024;
 const vapiCallId = /^[a-zA-Z0-9_-]{1,100}$/;
 const liveVoices = {female: 'willow', male: 'vesper'};
 const securityHeaders = {
@@ -32,6 +34,13 @@ function validBrief(brief) {
     brief.selected.every((value) => bounded(value, 440));
 }
 
+class VapiResponseError extends Error {
+  constructor(status) {
+    super('Vapi returned an unsuccessful response.');
+    this.status = status;
+  }
+}
+
 async function vapi(env, endpoint, payload) {
   const response = await fetch('https://api.vapi.ai' + endpoint, {
     method: payload ? 'POST' : 'GET',
@@ -39,7 +48,7 @@ async function vapi(env, endpoint, payload) {
     body: payload && JSON.stringify(payload),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error('Provider request failed');
+  if (!response.ok) throw new VapiResponseError(response.status);
   return response.json();
 }
 
@@ -179,6 +188,97 @@ async function vapiNotification(request, env) {
   return deliver(env, id, delivery, result);
 }
 
+async function listRecordings(env) {
+  if (!env.BUCKET) return json([]);
+  const page = await env.BUCKET.list({prefix: 'recordings/metadata/', limit: 50});
+  const records = await Promise.all(page.objects.map(async ({key}) => {
+    const object = await env.BUCKET.get(key);
+    return object ? object.json() : null;
+  }));
+  return json(records.filter(Boolean));
+}
+
+async function importRecording(request, env) {
+  if (!env.BUCKET) return json({error: 'Recording storage is not configured.'}, 503);
+  if (Number(request.headers.get('Content-Length')) > audioLimit + 80000) {
+    return json({error: 'MP3 is too large.'}, 413);
+  }
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({error: 'Invalid recording upload.'}, 400);
+  }
+  const id = form.get('id');
+  const provider = form.get('provider');
+  const goal = form.get('goal');
+  const summary = form.get('summary');
+  const transcript = form.get('transcript');
+  const audio = form.get('audio');
+  const bounded = (value, max) => typeof value === 'string' && value.trim() && value.length <= max;
+  if (!bounded(id, 100) || !recordingId.test(id) || !bounded(provider, 100) || !bounded(goal, 500) ||
+      !bounded(summary, 4000) || !bounded(transcript, 24000) ||
+      !(audio instanceof File) || audio.type !== 'audio/mpeg' || audio.size === 0 || audio.size > audioLimit) {
+    return json({error: 'Supply an MP3, provider, goal, summary, and transcript.'}, 400);
+  }
+
+  const audioKey = 'recordings/audio/' + id + '.mp3';
+  const metadataKey = 'recordings/metadata/' + id + '.json';
+  const existing = await env.BUCKET.get(metadataKey);
+  if (!existing) {
+    await env.BUCKET.put(audioKey, await audio.arrayBuffer(), {httpMetadata: {contentType: 'audio/mpeg'}});
+  }
+  const record = existing ? await existing.json() : {
+    id: 'recording:' + id, provider, goal, summary, transcript,
+    mode: 'Imported · External recording', status: 'ended',
+    created: new Date().toISOString(), audioUrl: '/api/recordings/' + id + '/audio',
+  };
+  await env.BUCKET.put(metadataKey, JSON.stringify(record), {httpMetadata: {contentType: 'application/json'}});
+
+  if (telegramReady(env) && record.telegram !== 'sent') {
+    const deliveryId = 'recording:' + id;
+    try {
+      await registerDelivery(env, deliveryId, record.mode, record.provider);
+      const result = await deliver(env, deliveryId, await findDelivery(env, deliveryId), record);
+      record.telegram = result.ok ? 'sent' : 'failed';
+    } catch {
+      record.telegram = 'failed';
+    }
+    await env.BUCKET.put(metadataKey, JSON.stringify(record), {httpMetadata: {contentType: 'application/json'}});
+  }
+  return json({id: record.id, audioUrl: record.audioUrl, telegram: record.telegram ?? 'not-configured'}, existing ? 200 : 201);
+}
+
+function byteRange(value, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value);
+  if (!match || (!match[1] && !match[2])) return null;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  return Number.isSafeInteger(start) && start <= end && start < size ? {start, end} : null;
+}
+
+async function recordingAudio(request, env, id) {
+  const key = 'recordings/audio/' + id + '.mp3';
+  const ranged = request.headers.get('Range');
+  const object = await env.BUCKET?.head(key);
+  if (!object) return json({error: 'Recording not found.'}, 404);
+  const headers = {...securityHeaders, 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes'};
+  let options;
+  if (ranged) {
+    const range = byteRange(ranged, object.size);
+    if (!range) return new Response(null, {status: 416, headers: {...headers, 'Content-Range': 'bytes */' + object.size}});
+    const length = range.end - range.start + 1;
+    options = {range: {offset: range.start, length}};
+    headers['Content-Range'] = `bytes ${range.start}-${range.end}/${object.size}`;
+    headers['Content-Length'] = String(length);
+  } else {
+    headers['Content-Length'] = String(object.size);
+  }
+  const body = request.method === 'HEAD' ? null : (await env.BUCKET.get(key, options))?.body;
+  if (request.method !== 'HEAD' && !body) return json({error: 'Recording not found.'}, 404);
+  return new Response(body, {status: ranged ? 206 : 200, headers});
+}
+
 async function startCall(request, env, userId) {
   let brief;
   try {
@@ -209,6 +309,9 @@ async function startCall(request, env, userId) {
       },
     },
   });
+  if (typeof call?.id !== 'string' || !vapiCallId.test(call.id)) {
+    return json({error: 'Vapi did not return a valid call reference. Check the Vapi dashboard before retrying.'}, 502);
+  }
   let telegram;
   if (telegramReady(env)) {
     try {
@@ -230,6 +333,25 @@ export default {
       return new Response(body, {headers: {...securityHeaders, 'Content-Type': typeof body === 'string' ? type + '; charset=utf-8' : type}});
     }
     const userId = request.headers.get('oai-authenticated-user-id');
+    if (path === '/api/recordings' && request.method === 'POST') {
+      // Privileged imports use the service token consumed by private Sites
+      // dispatch. Browser callers also have to pass the same-origin check.
+      if (userId && request.headers.get('Origin') !== url.origin) return json({error: 'Invalid origin.'}, 403);
+      try {
+        return await importRecording(request, env);
+      } catch {
+        return json({error: 'Recording could not be saved.'}, 502);
+      }
+    }
+    if (path === '/api/recordings' && request.method === 'GET') {
+      if (!userId) return json({error: 'Sign in to see recordings.'}, 401);
+      return listRecordings(env);
+    }
+    const recording = /^\/api\/recordings\/([a-z0-9-]{1,100})\/audio$/.exec(path);
+    if (recording && ['GET', 'HEAD'].includes(request.method)) {
+      if (!userId) return json({error: 'Sign in to play recordings.'}, 401);
+      return recordingAudio(request, env, recording[1]);
+    }
     if (path === '/api/config' && request.method === 'GET') {
       return json({
         live: Boolean(userId) && isLive(env),
@@ -273,7 +395,15 @@ export default {
         return json({...result, telegram: delivery?.state === 'sent' ? 'sent' : undefined});
       }
       return json({error: 'Page not found.'}, 404);
-    } catch {
+    } catch (error) {
+      if (request.method === 'POST' && error instanceof VapiResponseError && error.status >= 400 && error.status < 500) {
+        const message = error.status === 401 || error.status === 403
+          ? 'Vapi rejected the configured credentials or permissions. Check the private API key, assistant, and phone number in Vapi.'
+          : error.status === 429
+            ? 'Vapi rate-limited the request. Wait a moment before trying again.'
+            : 'Vapi declined the call request. Check the assistant, imported number, and destination settings.';
+        return json({error: message}, error.status === 429 ? 429 : 502);
+      }
       return json({error: request.method === 'POST'
         ? 'Call start could not be confirmed. Check the Vapi dashboard before retrying.'
         : 'The call status is temporarily unavailable.'}, 502);
