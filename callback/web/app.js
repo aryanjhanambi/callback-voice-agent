@@ -27,6 +27,8 @@ let noticeTimer;
 let writes = Promise.resolve();
 let activePolls = new Set();
 let live = false;
+let telegram = false;
+let telegramTranscript = true;
 let stopInterview;
 const sampleProvider = {
   name: 'Harbor Mobile', category: 'Telecom', number: '',
@@ -190,6 +192,11 @@ function overview() {
     element('p', 'Keep your providers, hotlines, and call results in one place.', 'lead'),
     element('p', live ? 'Live dialing enabled' : 'Simulation mode', 'mode'),
   );
+  if (telegram) {
+    hero.append(element('p', telegramTranscript
+      ? 'Telegram auto-delivery on · summaries and transcripts'
+      : 'Telegram auto-delivery on · summaries', 'mode'));
+  }
   const actions = element('div', '', 'actions');
   actions.append(
     button('Add subscription', () => providerEditor(), true),
@@ -795,7 +802,7 @@ async function poll(id, owner) {
       Object.assign(call, update);
       await save();
       if (!document.querySelector('dialog[open]') && (page === 'calls' || page === 'overview')) render();
-      if (call.status === 'ended' && (call.transcript && call.summary || attempt > 75)) return;
+      if (call.status === 'ended' && ((call.transcript && call.summary && call.telegram !== 'awaiting-report') || attempt > 75)) return;
     }
   } catch (error) {
     if (vault === owner) showNotice('Could not refresh the call. Open call history to retry.');
@@ -807,6 +814,11 @@ async function poll(id, owner) {
 function importTranscript() {
   const popup = dialog('Import a call transcript');
   const form = element('form');
+  if (telegram) {
+    form.append(element('p', telegramTranscript
+      ? 'Importing automatically sends the highlights and transcript to your configured Telegram chat.'
+      : 'Importing automatically sends the highlights to your configured Telegram chat.', 'muted'));
+  }
   const choices = [...vault.data.providers.map(({id, name}) => [id, name]), ['', 'Other call']];
   form.append(
     field('Subscription', select('provider', choices)),
@@ -818,12 +830,27 @@ function importTranscript() {
   submit(form, 'Import and summarize', async ({provider, source, goal, transcript}) => {
     if (!transcript) throw new Error('Paste the transcript to import it.');
     const entry = vault.data.providers.find(({id}) => id === provider);
-    vault.data.calls.unshift({
+    const owner = vault;
+    const record = {
       id: crypto.randomUUID(), created: new Date().toISOString(),
       provider: entry?.name ?? 'Other call', mode: 'Imported · ' + source, status: 'ended',
       goal, transcript, selected: [], summary: transcriptHighlights(transcript),
-    });
+    };
+    owner.data.calls.unshift(record);
     await save();
+    if (telegram) {
+      try {
+        await api('/api/telegram/imported', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({id: record.id, source, provider: record.provider, summary: record.summary, transcript}),
+        });
+        record.telegram = 'sent';
+      } catch {
+        record.telegram = 'failed';
+      }
+      if (owner !== vault) return;
+      await save();
+    }
     popup.close();
     navigate('calls');
   });
@@ -834,6 +861,13 @@ function importTranscript() {
 function callCard(call) {
   const when = new Date(call.created).toLocaleString();
   const node = card(call.provider, [call.mode, when, call.status].join(' · '));
+  const delivery = {
+    sent: 'Sent to Telegram',
+    'awaiting-report': 'Telegram delivery pending',
+    failed: 'Saved here · Telegram delivery failed',
+    unavailable: 'Telegram delivery could not be registered',
+  }[call.telegram];
+  if (delivery) node.append(element('p', delivery, 'muted'));
   if (call.goal) node.append(element('p', call.goal));
   const summary = call.summary || (call.transcript ? transcriptHighlights(call.transcript) : '');
   if (summary) {
@@ -877,7 +911,9 @@ function navigate(next) {
   render();
   if (page === 'calls') {
     for (const call of vault.data.calls) {
-      if (call.token && (call.status !== 'ended' || !call.summary || !call.transcript)) poll(call.id, vault);
+      if (call.token && (call.status !== 'ended' || !call.summary || !call.transcript || call.telegram === 'awaiting-report')) {
+        poll(call.id, vault);
+      }
     }
   }
 }
@@ -910,4 +946,9 @@ lock.addEventListener('click', () => {
   render();
 });
 render();
-api('/api/config').then((config) => { live = config.live; }).catch(() => {});
+api('/api/config').then((config) => {
+  live = config.live;
+  telegram = config.telegram;
+  telegramTranscript = config.telegramTranscript;
+  if (vault && page === 'overview' && !document.querySelector('dialog[open]')) render();
+}).catch(() => {});

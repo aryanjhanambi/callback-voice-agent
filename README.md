@@ -20,6 +20,7 @@ Customer-service calls start with the same work every time. Find the number, exp
 | Call briefing | Goal-based tone suggestion, manual overrides, voice selection, and explicit selection of the context sent to the caller |
 | Live calling | Optional Vapi integration for OpenAI GPT-Live over an imported Twilio number |
 | Call results | Vapi summaries and transcripts when enabled, labeled scripted results, and highlights from imported transcripts |
+| Telegram delivery | Optional automatic notification to a configured private chat, with transcript attachment and server-side Vapi completion webhook |
 | Storage | Browser-local data, with password-derived AES-GCM encryption for the personal vault. The password-free demo is for sample data. |
 
 **Demo provenance.** The voice intake, dashboard, and call briefing run in Callback. The Harbor Mobile simulation is scripted. An imported Manus Cue call is an external recording. The Vapi request and result retrieval are exercised against a mocked provider in the tests. A real Twilio call has yet to be verified.
@@ -35,4 +36,4 @@ npm run dev
 
 Open [the local app](http://127.0.0.1:3000). Run `npm test` from the same directory for the subscription, call-style, transcript, and mocked Vapi checks. Use a browser with microphone and speech-recognition support for the voice interview. The text fallback works in other browsers.
 
-For the Vapi assistant prompt, runtime secrets, and outbound test setup, see [Callback setup](callback/README.md).
+For the Vapi assistant prompt, runtime secrets, and automatic Telegram setup, see [Callback setup](callback/README.md).

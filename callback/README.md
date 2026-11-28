@@ -35,6 +35,29 @@ You’re an AI assistant calling customer service on the user’s behalf. Your t
 - **Simulation** uses a scripted Harbor Mobile outcome for a lower-price goal.
 - **Imported · Manus Cue** and **Imported · External** retain the source transcript and show automatically selected quotes as highlights. Import accepts transcript text. It does not transcribe an audio file.
 
+## Automatic Telegram delivery
+
+This owner-private Site supports one Telegram private chat. Once configured, importing a transcript sends its labeled highlights automatically. Completed live calls trigger delivery from the server through the Vapi webhook, including while the browser is closed. Scripted simulations stay in the dashboard.
+
+1. Open [@BotFather](https://t.me/BotFather) in Telegram, send `/newbot`, and keep the returned bot token private. Open the new bot and tap **Start** from the Telegram account that should receive call results.
+2. Find the private chat ID. For a new bot without a webhook, put the token in your ignored local `.env` as `TELEGRAM_BOT_TOKEN`, then run this command from this directory. Only the private chat IDs are printed. Run it after sending `/start`.
+
+   ```sh
+   node --env-file=.env --input-type=module -e '
+   const url = "https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/getUpdates";
+   const response = await fetch(url);
+   const updates = await response.json();
+   if (!response.ok || !updates.ok) throw new Error("Telegram could not read updates");
+   for (const {message} of updates.result) if (message?.chat.type === "private") console.log(message.chat.id);
+   '
+   ```
+
+3. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` as production runtime secrets in ChatGPT Sites, then redeploy the saved version. By default the bot includes a plain-text transcript attachment when one is available. Set `TELEGRAM_INCLUDE_TRANSCRIPT=false` for summaries only. The dashboard indicates when Telegram delivery is configured. Import a sample transcript to test delivery without a phone line.
+4. For unattended live delivery, configure the **saved** Vapi assistant's **Server URL** to the private Site's `/api/hooks/vapi/telegram` endpoint. Use a Vapi custom Bearer credential with header name `OAI-Sites-Authorization`, the Bearer prefix enabled, and the authorized Sites service access token for this Site. Attach it to the saved assistant's Server configuration, select the `end-of-call-report` server message, and enable retries. Keep the Site owner-private. The Worker checks that the call originated in Callback and retrieves the final artifacts from Vapi. Enable transcript retention, and optionally attach a structured output named **Call summary** with a string result or a `summary` field.
+5. Place a test call from Callback. The bot delivers the result once Vapi finalizes it. Callback's D1 delivery ledger suppresses repeat notifications for the same successful report. The ledger tracks delivery state and does not hold the transcript. If Telegram accepts a request but the response is lost, a retry may still produce a duplicate.
+
+The standalone Node preview does not have a Sites D1 binding. Use the deployed Site for Telegram delivery or run the mocked delivery tests locally.
+
 ## Hosting
 
 `npm run build` produces a Sites-compatible Worker in `dist/server/index.js`. The tracked hosting manifest identifies the private Site. The source contains no phone credentials or saved profile data. This prototype handles a person answering the phone. Phone menus and transfers are future work.
