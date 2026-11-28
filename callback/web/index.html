@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Save your service details once and brief a voice agent when you need to make a call.">
+  <title>Callback · Your service desk</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a href="/" class="brand"><span class="mark" aria-hidden="true">◔</span> Callback</a>
+    <nav id="nav" aria-label="Dashboard" hidden>
+      <button data-page="overview" aria-current="page">Dashboard</button>
+      <button data-page="providers">Subscriptions</button>
+      <button data-page="context">Life context</button>
+      <button data-page="calls">Call history</button>
+    </nav>
+    <button id="lock" class="lock" hidden>Lock dashboard</button>
+  </aside>
+  <main id="screen"></main>
+  <p id="notice" role="status" hidden></p>
+  <template id="access">
+    <div class="gate">
+      <h1></h1>
+      <p class="lead"></p>
+      <form id="access-form">
+        <label>Password<input type="password" name="password" required></label>
+        <button class="primary"></button>
+      </form>
+      <p class="muted access-note"></p>
+    </div>
+  </template>
+</body>
+</html>

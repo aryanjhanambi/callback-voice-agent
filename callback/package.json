@@ -1,0 +1,10 @@
+{
+  "name": "callback-context-desk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test"
+  }
+}
